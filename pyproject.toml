@@ -2,9 +2,10 @@
 name = "sensitivity_scenarios"
 version = "0.0.1"
 dependencies = [
+    "pandas",
+    "pyarrow",
     "pydoe",
     "spinedb_api",
-    "pandas",
 ]
 
 [build-system]

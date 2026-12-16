@@ -20,12 +20,14 @@
 from contextlib import suppress
 from dataclasses import dataclass, replace
 import logging
+from itertools import repeat
 from typing import TypeAlias, ClassVar
 
 import numpy as np
 import pandas as pd
 import pydoe
 import spinedb_api
+import spinedb_api.dataframes
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,12 @@ def display_byname(byname: str | Atoms) -> str:
     return " | ".join(byname)
 
 
-def make_structure(config_db_map: spinedb_api.DatabaseMapping) -> None:
+def make_structure(
+    config_db_map: spinedb_api.DatabaseMapping,
+    random_seed: int = 1337,
+    trajectories: int = 10,
+    levels: int = 4,
+) -> None:
     config_db_map.add_or_update_parameter_value_list(name="SensitivityAnalysisMethod")
     for i, method in enumerate(sorted(ALL_METHODS, key=lambda m: m.NAME)):
         config_db_map.add_or_update_list_value(
@@ -85,21 +92,21 @@ def make_structure(config_db_map: spinedb_api.DatabaseMapping) -> None:
     config_db_map.add_or_update_parameter_definition(
         entity_class_name="SensitivityAnalysis",
         name="random_seed",
-        parsed_value=1337,
+        parsed_value=random_seed,
         parameter_type_list=("float",),
         description="Random seed used for sensitivity analysis.",
     )
     config_db_map.add_or_update_parameter_definition(
         entity_class_name="SensitivityAnalysis",
         name="trajectories",
-        parsed_value=10,
+        parsed_value=trajectories,
         parameter_type_list=("float",),
         description="The number of trajectories in Morris method.",
     )
     config_db_map.add_or_update_parameter_definition(
         entity_class_name="SensitivityAnalysis",
         name="levels",
-        parsed_value=4,
+        parsed_value=levels,
         parameter_type_list=("float",),
         description="The number of distinct values across all parameters, e.g. 4 levels for [0, 1] interval means 0, 1/3, 2/3 and 1.0. Usually even.",
     )
@@ -116,6 +123,7 @@ def remove_structure(config_db_map: spinedb_api.DatabaseMapping) -> None:
         config_db_map.remove_entity_class(name="SensitivityAnalysis")
     with suppress(spinedb_api.SpineDBAPIError):
         config_db_map.remove_parameter_value_list(name="SensitivityAnalysisMethod")
+
 
 def set_method(config_db_map: spinedb_api.DatabaseMapping, method: Method) -> None:
     parameter_definition_table = config_db_map.mapped_table("parameter_definition")
@@ -520,11 +528,10 @@ OptionalInt: TypeAlias = int | pd.api.typing.NAType
 def read_individual_levels_for_scenario(
     config_db_map: spinedb_api.DatabaseMapping,
     alternatives: list[str],
-    range_config_index: pd.MultiIndex,
+    range_config_index: list[tuple[str, tuple[str, ...], str]],
 ) -> list[OptionalInt]:
     levels = []
-    for i in range_config_index:
-        in_class, in_entity_byname, in_parameter = i
+    for in_class, in_entity_byname, in_parameter in range_config_index:
         config_class = config_class_name(in_class)
         config_byname = in_entity_byname + (in_parameter,)
         for alternative in reversed(alternatives):
@@ -614,26 +621,22 @@ def read_analysis_parameters_for_scenario(
             entity_byname = config_entity_byname[:-1]
             parameter_definition_name = config_entity_byname[-1]
             indices.append((in_class_name, entity_byname, parameter_definition_name))
-            in_value = in_db_map.item(
+            in_value_item = in_db_map.item(
                 in_parameter_value_table,
                 entity_class_name=in_class_name,
                 entity_byname=entity_byname,
                 parameter_definition_name=parameter_definition_name,
                 alternative_name=alternative,
-            )["parsed_value"]
-            in_values.append(in_value)
-    index = pd.MultiIndex.from_tuples(
-        indices, names=["entity_class", "entity", "parameter_definition"]
-    )
+            )
+            in_values.append(spinedb_api.dataframes.to_dataframe(in_value_item))
     return pd.DataFrame(
         {
             "negative_limit": negative_limits,
             "positive_limit": positive_limits,
             "variability_fraction": variability_fractions,
             "value": in_values,
-        },
-        index=index,
-    ).sort_index()
+        }
+    )
 
 
 def out_alternative_name(name_prefix: str, serial_number: int) -> str:
@@ -657,19 +660,17 @@ def write_samples(
     alternative_name_prefix: str,
     samples: pd.DataFrame,
 ) -> None:
-    for row_tuple in samples.itertuples(name=None):
-        entity_class, entity_byname, parameter_definition = row_tuple[0]
-        for alternative_i, value in enumerate(row_tuple[1:]):
+    for sampled_values in samples.itertuples(index=False, name=None):
+        for alternative_i, parameter in enumerate(sampled_values):
             alternative_name = out_alternative_name(
                 alternative_name_prefix, alternative_i
             )
-            out_db_map.add_parameter_value(
-                entity_class_name=entity_class,
-                entity_byname=entity_byname,
-                parameter_definition_name=parameter_definition,
-                alternative_name=alternative_name,
-                parsed_value=value,
+            parameter.index = parameter.index.set_levels(
+                repeat(alternative_name, len(parameter)),
+                level="alternative_name",
+                verify_integrity=False,
             )
+            spinedb_api.dataframes.add_or_update_from(parameter, out_db_map)
 
 
 def write_scenarios(
@@ -708,8 +709,16 @@ def make_scenarios(
         config_db_map, in_db_map, alternatives
     )
     if isinstance(method, FullFactorialMethod):
+        targets = []
+        for value in analysis_parameters.loc[:, "value"]:
+            dimension_count = len(value.attrs["dimension_name_list"])
+            first_index = value.index[0]
+            entity_class = first_index[0]
+            entity_byname = tuple(first_index[1 : 1 + dimension_count + 1])
+            parameter_definition = first_index[2 + dimension_count]
+            targets.append((entity_class, entity_byname, parameter_definition))
         levels = read_individual_levels_for_scenario(
-            config_db_map, alternatives, analysis_parameters.index
+            config_db_map, alternatives, targets
         )
         for i, individual_levels in enumerate(levels):
             if pd.isna(individual_levels):

@@ -21,6 +21,7 @@ import numpy as np
 import pytest
 import pandas as pd
 import spinedb_api
+import spinedb_api.dataframes
 import sensitivity_scenarios
 
 
@@ -166,7 +167,9 @@ class TestAddVariabilityFraction:
         config_db_map.add_entity(entity_class_name="MyClass", name="a")
         sensitivity_scenarios.add_parameter_to_analysis(config_db_map, "X")
         sensitivity_scenarios.add_entity_class_to_analysis(config_db_map, "MyClass")
-        sensitivity_scenarios.add_entity_to_analysis(config_db_map, "MyClass", ("a",), "X")
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "MyClass", ("a",), "X"
+        )
         sensitivity_scenarios.add_variability_fraction(
             config_db_map, "MyClass", ("a",), "X", "Base", 0.1
         )
@@ -189,7 +192,9 @@ class TestAddLimits:
         config_db_map.add_entity(entity_class_name="MyClass", name="a")
         sensitivity_scenarios.add_parameter_to_analysis(config_db_map, "X")
         sensitivity_scenarios.add_entity_class_to_analysis(config_db_map, "MyClass")
-        sensitivity_scenarios.add_entity_to_analysis(config_db_map, "MyClass", ("a",), "X")
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "MyClass", ("a",), "X"
+        )
         sensitivity_scenarios.add_limits(
             config_db_map, "MyClass", ("a",), "X", "Base", -0.3, 0.2
         )
@@ -239,7 +244,9 @@ class TestBuildAnalysis:
         config_db_map.add_entity_class(name="fish")
         config_db_map.add_entity(entity_class_name="fish", name="Nemo")
         analysis_parameters = [
-            sensitivity_scenarios.ParameterAnalysisData("speed", sensitivity_scenarios.Fractional(0.1))
+            sensitivity_scenarios.ParameterAnalysisData(
+                "speed", sensitivity_scenarios.Fractional(0.1)
+            )
         ]
         analysis_entities = [
             sensitivity_scenarios.EntityAnalysisData(("Nemo",), analysis_parameters)
@@ -286,7 +293,9 @@ class TestReadMethod:
             parsed_value="full factorial",
         )
         method = sensitivity_scenarios.sensitivity_scenarios.read_method(config_db_map)
-        assert isinstance(method, sensitivity_scenarios.sensitivity_scenarios.FullFactorialMethod)
+        assert isinstance(
+            method, sensitivity_scenarios.sensitivity_scenarios.FullFactorialMethod
+        )
         assert (
             method.n_levels
             == config_db_map.parameter_definition(
@@ -297,7 +306,9 @@ class TestReadMethod:
 
     def test_read_morris_method(self, config_db_map):
         method = sensitivity_scenarios.sensitivity_scenarios.read_method(config_db_map)
-        assert isinstance(method, sensitivity_scenarios.sensitivity_scenarios.MorrisMethod)
+        assert isinstance(
+            method, sensitivity_scenarios.sensitivity_scenarios.MorrisMethod
+        )
         assert (
             method.n_trajectories
             == config_db_map.parameter_definition(
@@ -324,19 +335,25 @@ class TestReadMethod:
 class TestGenerateFullFactorialSampling:
     def test_two_levels_samples_min_and_max(self):
         method = sensitivity_scenarios.sensitivity_scenarios.FullFactorialMethod(2)
-        sampling = sensitivity_scenarios.sensitivity_scenarios.generate_full_factorial_sampling(method, 1)
+        sampling = sensitivity_scenarios.sensitivity_scenarios.generate_full_factorial_sampling(
+            method, 1
+        )
         assert np.array_equal(sampling, np.array([[0.0], [1.0]]))
 
     def test_multiple_levels(self):
         method = sensitivity_scenarios.sensitivity_scenarios.FullFactorialMethod(4)
-        sampling = sensitivity_scenarios.sensitivity_scenarios.generate_full_factorial_sampling(method, 1)
+        sampling = sensitivity_scenarios.sensitivity_scenarios.generate_full_factorial_sampling(
+            method, 1
+        )
         assert np.array_equal(
             sampling, np.array([[0.0], [1.0 / 3.0], [2.0 / 3.0], [1.0]])
         )
 
     def test_parameter_specific_levels(self):
         method = sensitivity_scenarios.sensitivity_scenarios.FullFactorialMethod([2, 3])
-        sampling = sensitivity_scenarios.sensitivity_scenarios.generate_full_factorial_sampling(method)
+        sampling = sensitivity_scenarios.sensitivity_scenarios.generate_full_factorial_sampling(
+            method
+        )
         assert np.array_equal(
             sampling,
             np.array(
@@ -348,9 +365,10 @@ class TestGenerateFullFactorialSampling:
 class TestApplySampling:
     def test_apply_to_variability_fraction(self):
         index = pd.MultiIndex.from_tuples(
-            [("fish", ("Nemo",), "speed", "Base")],
-            names=["entity_class", "entity", "parameter_definition", "alternative"],
+            [("fish", "Nemo", "speed", "Base")],
+            names=["entity_class", "fish", "parameter_definition", "alternative"],
         )
+        in_value = pd.DataFrame({"value": 21.0}, index=index)
         parameters = pd.DataFrame(
             {
                 "negative_limit": [pd.NA],
@@ -362,7 +380,9 @@ class TestApplySampling:
             dtype=pd.Float64Dtype(),
         )
         sampling = np.array([[0.5], [0.25], [0.75]])
-        sampled = sensitivity_scenarios.sensitivity_scenarios.apply_sampling(parameters, sampling)
+        sampled = sensitivity_scenarios.sensitivity_scenarios.apply_sampling(
+            parameters, sampling
+        )
         expected = pd.DataFrame(
             {0: [21.0], 1: [21.0 - 2.1 / 2], 2: [21.0 + 2.1 / 2]},
             index=index,
@@ -386,17 +406,54 @@ class TestApplySampling:
             dtype=pd.Float64Dtype(),
         )
         sampling = np.array([[0.0], [0.5], [1.0]])
-        sampled = sensitivity_scenarios.sensitivity_scenarios.apply_sampling(parameters, sampling)
+        sampled = sensitivity_scenarios.sensitivity_scenarios.apply_sampling(
+            parameters, sampling
+        )
         expected = pd.DataFrame(
             {0: [19.0], 1: [21.5], 2: [24.0]}, index=index, dtype=pd.Float64Dtype()
         )
         pd.testing.assert_frame_equal(sampled, expected)
 
+    def test_apply_to_positive_and_negative_limits_with_time_series(self):
+        index = pd.MultiIndex.from_tuples(
+            [("fish", ("Nemo",), "speed", "Base")],
+            names=["entity_class", "entity", "parameter_definition", "alternative"],
+        )
+        index = [pd.Timestamp(s) for s in ("2026-11-26T10:00", "2026-11-26T10:15")]
+        in_value = pd.DataFrame({"value": [22.0, 33.0]}, index=index)
+        in_value.index.name = "t"
+        parameters = pd.DataFrame(
+            {
+                "negative_limit": [-2.0],
+                "positive_limit": [3.0],
+                "variability_fraction": [pd.NA],
+                "value": [in_value],
+            },
+            index=index,
+        )
+        sampling = np.array([[0.0], [0.5], [1.0]])
+        sampled = sensitivity_scenarios.sensitivity_scenarios.apply_sampling(
+            parameters, sampling
+        )
+        low_value = pd.DataFrame({"value": [20.0, 31.0]}, index=index)
+        low_value.index.name = "t"
+        mid_value = pd.DataFrame({"value": [22.5, 33.5]}, index=index)
+        mid_value.index.name = "t"
+        high_value = pd.DataFrame({"value": [25.0, 36.0]}, index=index)
+        high_value.index.name = "t"
+        expected = pd.DataFrame(
+            {0: [low_value], 1: [mid_value], 2: [high_value]}, index=index
+        )
+        pd.testing.assert_frame_equal(sampled, expected)
+        assert sampled.iloc[0, 0].index.name == low_value.index.name
+        assert sampled.iloc[0, 1].index.name == mid_value.index.name
+        assert sampled.iloc[0, 2].index.name == high_value.index.name
+
 
 class TestReadIndividualLevelsForScenario:
     def test_no_levels_defined(self, config_db_map):
         alternatives = ["Base"]
-        range_config_index = pd.MultiIndex.from_tuples([("fish", ("Nemo",), "speed")])
+        range_config_index = [("fish", ("Nemo",), "speed")]
         levels = sensitivity_scenarios.sensitivity_scenarios.read_individual_levels_for_scenario(
             config_db_map, alternatives, range_config_index
         )
@@ -416,9 +473,13 @@ class TestReadIndividualLevelsForScenario:
         )
         sensitivity_scenarios.add_entity_class_to_analysis(config_db_map, "fish")
         sensitivity_scenarios.add_parameter_to_analysis(config_db_map, "speed")
-        sensitivity_scenarios.add_entity_to_analysis(config_db_map, "fish", ("Nemo",), "speed")
-        sensitivity_scenarios.add_levels(config_db_map, "fish", ("Nemo",), "speed", "Base", 32)
-        range_config_index = pd.MultiIndex.from_tuples([("fish", ("Nemo",), "speed")])
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "fish", ("Nemo",), "speed"
+        )
+        sensitivity_scenarios.add_levels(
+            config_db_map, "fish", ("Nemo",), "speed", "Base", 32
+        )
+        range_config_index = [("fish", ("Nemo",), "speed")]
         levels = sensitivity_scenarios.sensitivity_scenarios.read_individual_levels_for_scenario(
             config_db_map, alternatives, range_config_index
         )
@@ -432,7 +493,9 @@ class TestConfigValuesByScenario:
         config_db_map.add_entity(entity_class_name="fish", name="Nemo")
         sensitivity_scenarios.add_entity_class_to_analysis(config_db_map, "fish")
         sensitivity_scenarios.add_parameter_to_analysis(config_db_map, "speed")
-        sensitivity_scenarios.add_entity_to_analysis(config_db_map, "fish", ("Nemo",), "speed")
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "fish", ("Nemo",), "speed"
+        )
         sensitivity_scenarios.add_limits(
             config_db_map, "fish", ("Nemo",), "speed", "Base", -0.33, 0.44
         )
@@ -467,7 +530,9 @@ class TestConfigValuesByScenario:
         config_db_map.add_entity(entity_class_name="fish", name="Nemo")
         sensitivity_scenarios.add_entity_class_to_analysis(config_db_map, "fish")
         sensitivity_scenarios.add_parameter_to_analysis(config_db_map, "speed")
-        sensitivity_scenarios.add_entity_to_analysis(config_db_map, "fish", ("Nemo",), "speed")
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "fish", ("Nemo",), "speed"
+        )
         negative_limit = config_db_map.add_parameter_value(
             entity_class_name="fish__SensitiveParameter",
             entity_byname=("Nemo", "speed"),
@@ -512,25 +577,72 @@ class TestReadAnalysisParametersForScenario:
         config_db_map.add_entity(entity_class_name="fish", name="Nemo")
         sensitivity_scenarios.add_entity_class_to_analysis(config_db_map, "fish")
         sensitivity_scenarios.add_parameter_to_analysis(config_db_map, "speed")
-        sensitivity_scenarios.add_entity_to_analysis(config_db_map, "fish", ("Nemo",), "speed")
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "fish", ("Nemo",), "speed"
+        )
         sensitivity_scenarios.add_variability_fraction(
             config_db_map, "fish", ("Nemo",), "speed", "Base", 0.1
         )
         parameters = sensitivity_scenarios.sensitivity_scenarios.read_analysis_parameters_for_scenario(
             config_db_map, in_db_map, ["Base"]
         )
-        index = pd.MultiIndex.from_tuples(
-            [("fish", ("Nemo",), "speed")],
-            names=["entity_class", "entity", "parameter_definition"],
+        expected_value = in_db_map.parameter_value(
+            entity_class_name="fish",
+            entity_byname=("Nemo",),
+            parameter_definition_name="speed",
+            alternative_name="Base",
         )
         expected = pd.DataFrame(
             {
                 "negative_limit": [pd.NA],
                 "positive_limit": [pd.NA],
                 "variability_fraction": [0.1],
-                "value": [2.3],
+                "value": [spinedb_api.dataframes.to_dataframe(expected_value)],
             },
-            index=index,
+        )
+        pd.testing.assert_frame_equal(parameters, expected)
+
+    def test_read_time_series(self, config_db_map, in_db_map):
+        in_db_map.add_entity_class(name="fish")
+        in_db_map.add_parameter_definition(entity_class_name="fish", name="speed")
+        in_db_map.add_entity(entity_class_name="fish", name="Nemo")
+        stamps = ["2026-11-25T14:27", "2026-11-25T14:47"]
+        time_series = spinedb_api.TimeSeriesVariableResolution(
+            stamps, [-2.0, -3.0], ignore_year=False, repeat=False
+        )
+        in_db_map.add_parameter_value(
+            entity_class_name="fish",
+            entity_byname=("Nemo",),
+            parameter_definition_name="speed",
+            alternative_name="Base",
+            parsed_value=time_series,
+        )
+        config_db_map.add_entity_class(name="fish")
+        config_db_map.add_entity(entity_class_name="fish", name="Nemo")
+        sensitivity_scenarios.add_entity_class_to_analysis(config_db_map, "fish")
+        sensitivity_scenarios.add_parameter_to_analysis(config_db_map, "speed")
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "fish", ("Nemo",), "speed"
+        )
+        sensitivity_scenarios.add_variability_fraction(
+            config_db_map, "fish", ("Nemo",), "speed", "Base", 0.1
+        )
+        parameters = sensitivity_scenarios.sensitivity_scenarios.read_analysis_parameters_for_scenario(
+            config_db_map, in_db_map, ["Base"]
+        )
+        expected_value = in_db_map.parameter_value(
+            entity_class_name="fish",
+            entity_byname=("Nemo",),
+            parameter_definition_name="speed",
+            alternative_name="Base",
+        )
+        expected = pd.DataFrame(
+            {
+                "negative_limit": [pd.NA],
+                "positive_limit": [pd.NA],
+                "variability_fraction": [0.1],
+                "value": [spinedb_api.dataframes.to_dataframe(expected_value)],
+            },
         )
         pd.testing.assert_frame_equal(parameters, expected)
 
@@ -558,7 +670,9 @@ class TestReadAnalysisParametersForScenario:
         config_db_map.add_alternative(name="High")
         sensitivity_scenarios.add_entity_class_to_analysis(config_db_map, "fish")
         sensitivity_scenarios.add_parameter_to_analysis(config_db_map, "speed")
-        sensitivity_scenarios.add_entity_to_analysis(config_db_map, "fish", ("Nemo",), "speed")
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "fish", ("Nemo",), "speed"
+        )
         sensitivity_scenarios.add_variability_fraction(
             config_db_map, "fish", ("Nemo",), "speed", "Base", 0.1
         )
@@ -568,18 +682,19 @@ class TestReadAnalysisParametersForScenario:
         parameters = sensitivity_scenarios.sensitivity_scenarios.read_analysis_parameters_for_scenario(
             config_db_map, in_db_map, ["Base", "High"]
         )
-        index = pd.MultiIndex.from_tuples(
-            [("fish", ("Nemo",), "speed")],
-            names=["entity_class", "entity", "parameter_definition"],
+        expected_value = in_db_map.parameter_value(
+            entity_class_name="fish",
+            entity_byname=("Nemo",),
+            parameter_definition_name="speed",
+            alternative_name="High",
         )
         expected = pd.DataFrame(
             {
                 "negative_limit": [pd.NA],
                 "positive_limit": [pd.NA],
                 "variability_fraction": [0.2],
-                "value": [3.2],
+                "value": [spinedb_api.dataframes.to_dataframe(expected_value)],
             },
-            index=index,
         )
         pd.testing.assert_frame_equal(parameters, expected)
 
@@ -609,44 +724,55 @@ class TestReadAnalysisParametersForScenario:
         config_db_map.add_entity(entity_class_name="fish", name="Nemo")
         sensitivity_scenarios.add_entity_class_to_analysis(config_db_map, "fish")
         sensitivity_scenarios.add_parameter_to_analysis(config_db_map, "speed")
-        sensitivity_scenarios.add_entity_to_analysis(config_db_map, "fish", ("Bruce",), "speed")
-        sensitivity_scenarios.add_entity_to_analysis(config_db_map, "fish", ("Nemo",), "speed")
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "fish", ("Bruce",), "speed"
+        )
+        sensitivity_scenarios.add_entity_to_analysis(
+            config_db_map, "fish", ("Nemo",), "speed"
+        )
         sensitivity_scenarios.add_variability_fraction(
             config_db_map, "fish", ("Nemo",), "speed", "Base", 0.1
         )
         parameters = sensitivity_scenarios.sensitivity_scenarios.read_analysis_parameters_for_scenario(
             config_db_map, in_db_map, ["Base"]
         )
-        index = pd.MultiIndex.from_tuples(
-            [("fish", ("Nemo",), "speed")],
-            names=["entity_class", "entity", "parameter_definition"],
+        expected_value = in_db_map.parameter_value(
+            entity_class_name="fish",
+            entity_byname=("Nemo",),
+            parameter_definition_name="speed",
+            alternative_name="Base",
         )
         expected = pd.DataFrame(
             {
                 "negative_limit": [pd.NA],
                 "positive_limit": [pd.NA],
                 "variability_fraction": [0.1],
-                "value": [2.3],
+                "value": [spinedb_api.dataframes.to_dataframe(expected_value)],
             },
-            index=index,
         )
         pd.testing.assert_frame_equal(parameters, expected)
 
 
-class TestWriteVariedValues:
+class TestWriteSamples:
     def test_write_single_parameter(self, out_db_map):
         out_db_map.add_entity_class(name="fish")
         out_db_map.add_entity(entity_class_name="fish", entity_byname=("Nemo",))
         out_db_map.add_parameter_definition(entity_class_name="fish", name="speed")
         index = pd.MultiIndex.from_tuples(
-            [("fish", ("Nemo",), "speed")],
-            names=["entity_class", "entity", "parameter_definition"],
+            [("fish", "Nemo", "speed", "Base")],
+            names=["entity_class", "fish", "parameter_definition", "alternative_name"],
         )
-        samples = pd.DataFrame(
-            {0: [21.0], 1: [21.0 - 2.1 / 2], 2: [21.0 + 2.1 / 2]}, index=index
+        data = [
+            pd.DataFrame({"value": [v]}, index=index)
+            for v in (21.0, 21.0 - 2.1 / 2, 21.0 + 2.1 / 2)
+        ]
+        samples = pd.DataFrame([data])
+        sensitivity_scenarios.sensitivity_scenarios.write_out_alternatives(
+            out_db_map, "sample", 3
         )
-        sensitivity_scenarios.sensitivity_scenarios.write_out_alternatives(out_db_map, "sample", 3)
-        sensitivity_scenarios.sensitivity_scenarios.write_samples(out_db_map, "sample", samples)
+        sensitivity_scenarios.sensitivity_scenarios.write_samples(
+            out_db_map, "sample", samples
+        )
         assert len(out_db_map.find_parameter_values()) == 3
         value = out_db_map.parameter_value(
             entity_class_name="fish",
@@ -673,7 +799,9 @@ class TestWriteVariedValues:
 
 class TestWriteScenarios:
     def test_scenario_has_required_alternatives(self, out_db_map):
-        sensitivity_scenarios.sensitivity_scenarios.write_out_alternatives(out_db_map, "alt", 1)
+        sensitivity_scenarios.sensitivity_scenarios.write_out_alternatives(
+            out_db_map, "alt", 1
+        )
         sensitivity_scenarios.sensitivity_scenarios.write_scenarios(
             out_db_map, "MyScenario", 1, ["Base"], "alt"
         )
@@ -726,7 +854,9 @@ class TestMakeScenarios:
             config_db_map, in_db_map, "MyScenario", analysis_data
         )
         config_db_map.commit_session("Add config data.")
-        sensitivity_scenarios.make_scenarios(config_db_map, "MyScenario", in_db_map, out_db_map)
+        sensitivity_scenarios.make_scenarios(
+            config_db_map, "MyScenario", in_db_map, out_db_map
+        )
         assert in_db_map.is_committed()
         assert config_db_map.is_committed()
         assert not out_db_map.is_committed()
@@ -790,17 +920,102 @@ class TestMakeScenarios:
                 ],
             )
         ]
-        sensitivity_scenarios.set_method(config_db_map, sensitivity_scenarios.FullFactorialMethod(8))
+        sensitivity_scenarios.set_method(
+            config_db_map, sensitivity_scenarios.FullFactorialMethod(8)
+        )
         sensitivity_scenarios.build_analysis(
             config_db_map, in_db_map, "MyScenario", analysis_data
         )
-        sensitivity_scenarios.add_levels(config_db_map, "fish", ("Nemo",), "speed", "Base", 2)
+        sensitivity_scenarios.add_levels(
+            config_db_map, "fish", ("Nemo",), "speed", "Base", 2
+        )
         config_db_map.commit_session("Add config data.")
-        sensitivity_scenarios.make_scenarios(config_db_map, "MyScenario", in_db_map, out_db_map)
+        sensitivity_scenarios.make_scenarios(
+            config_db_map, "MyScenario", in_db_map, out_db_map
+        )
         assert in_db_map.is_committed()
         assert config_db_map.is_committed()
         assert not out_db_map.is_committed()
         expected_scenario_count = 2
+        assert len(out_db_map.find_alternatives()) == 1 + expected_scenario_count
+        assert len(out_db_map.find_scenarios()) == expected_scenario_count
+        for i in range(expected_scenario_count):
+            assert out_db_map.scenario(name=f"MyScenario_{i + 1:03}")[
+                "alternative_name_list"
+            ] == ["Base", f"MyScenario_{i + 1:03}"]
+        assert len(out_db_map.find_entity_classes()) == 1
+        assert len(out_db_map.find_parameter_definitions()) == 1
+        assert len(out_db_map.find_entities(entity_class_name="fish")) == 1
+        assert (
+            len(
+                out_db_map.find_parameter_values(
+                    entity_class_name="fish", parameter_definition_name="speed"
+                )
+            )
+            == expected_scenario_count
+        )
+
+    def test_full_fractional_with_time_series(
+        self, config_db_map, in_db_map, out_db_map
+    ):
+        sensitivity_scenarios.make_structure(config_db_map, levels=2)
+        in_db_map.add_entity_class(name="fish")
+        in_db_map.add_parameter_definition(entity_class_name="fish", name="speed")
+        in_db_map.add_entity(entity_class_name="fish", name="Nemo")
+        stamps = ["2026-11-25T14:27", "2026-11-25T14:47"]
+        time_series = spinedb_api.TimeSeriesVariableResolution(
+            stamps,
+            [-2.0, -3.0],
+            ignore_year=False,
+            repeat=False,
+            index_name="points in time",
+        )
+        in_db_map.add_parameter_value(
+            entity_class_name="fish",
+            entity_byname=("Nemo",),
+            parameter_definition_name="speed",
+            alternative_name="Base",
+            parsed_value=time_series,
+        )
+        in_db_map.add_scenario(name="MyScenario")
+        in_db_map.add_scenario_alternative(
+            scenario_name="MyScenario", alternative_name="Base", rank=0
+        )
+        in_db_map.commit_session("Add test data.")
+        config_db_map.add_entity_class(name="fish")
+        config_db_map.add_entity(entity_class_name="fish", name="Nemo")
+        out_db_map.add_entity_class(name="fish")
+        out_db_map.add_parameter_definition(entity_class_name="fish", name="speed")
+        out_db_map.add_entity(entity_class_name="fish", name="Nemo")
+        analysis_data = [
+            sensitivity_scenarios.EntityClassAnalysisData(
+                "fish",
+                [
+                    sensitivity_scenarios.EntityAnalysisData(
+                        ("Nemo",),
+                        [
+                            sensitivity_scenarios.ParameterAnalysisData(
+                                "speed", sensitivity_scenarios.Range(-0.5, 0.5)
+                            )
+                        ],
+                    )
+                ],
+            )
+        ]
+        sensitivity_scenarios.set_method(
+            config_db_map, sensitivity_scenarios.FullFactorialMethod(8)
+        )
+        sensitivity_scenarios.build_analysis(
+            config_db_map, in_db_map, "MyScenario", analysis_data
+        )
+        config_db_map.commit_session("Add config data.")
+        sensitivity_scenarios.make_scenarios(
+            config_db_map, "MyScenario", in_db_map, out_db_map
+        )
+        assert in_db_map.is_committed()
+        assert config_db_map.is_committed()
+        assert not out_db_map.is_committed()
+        expected_scenario_count = 8
         assert len(out_db_map.find_alternatives()) == 1 + expected_scenario_count
         assert len(out_db_map.find_scenarios()) == expected_scenario_count
         for i in range(expected_scenario_count):
