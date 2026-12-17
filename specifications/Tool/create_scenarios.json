@@ -3,8 +3,7 @@
     "tooltype": "python",
     "includes": [
         "create_scenarios.py",
-        "sensitivity_scenarios/sensitivity_scenarios.py",
-        "sensitivity_scenarios/__init__.py"
+        "sensitivity_scenarios/sensitivity_scenarios.py"
     ],
     "description": "Requires target database URL and base scenario name as command line arguments.",
     "inputfiles": [],

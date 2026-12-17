@@ -3,8 +3,7 @@
     "tooltype": "python",
     "includes": [
         "remove_config.py",
-        "sensitivity_scenarios/sensitivity_scenarios.py",
-        "sensitivity_scenarios/__init__.py"
+        "sensitivity_scenarios/sensitivity_scenarios.py"
     ],
     "description": "Removes sensitivity analysis data from target Spine database. Does not remove sensitive alternatives or scenarios.",
     "inputfiles": [],
