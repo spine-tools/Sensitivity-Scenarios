@@ -2,7 +2,7 @@ import argparse
 from contextlib import suppress
 
 import spinedb_api
-import sensitivity_scenarios
+from sensitivity_scenarios import sensitivity_scenarios
 
 def main():
     arg_parser = argparse.ArgumentParser(prog="create_scenario", description="Creates scenario for sensitivity analysis.")

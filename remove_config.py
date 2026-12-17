@@ -2,7 +2,7 @@ import argparse
 from contextlib import suppress
 
 import spinedb_api
-import sensitivity_scenarios
+from sensitivity_scenarios import sensitivity_scenarios
 
 
 def main():
